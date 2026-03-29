@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>İYİKİ DOĞDUN PATATES</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      touch-action: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at center, #1a0010 0%, #080008 50%, #000000 100%);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    .bg-reveal {
+      position: fixed;
+      inset: 0;
+      background: url('photo.jpeg') center center / cover no-repeat;
+      opacity: 0;
+      transform: scale(1.08);
+      transition: opacity 1s ease, transform 1.2s ease;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .bg-reveal.show {
+      opacity: 0.35;
+      transform: scale(1);
+    }
+
+    .overlay-dark {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0);
+      backdrop-filter: blur(0px);
+      transition: background 1s ease, backdrop-filter 1s ease;
+      z-index: 3;
+      pointer-events: none;
+    }
+
+    .overlay-dark.show {
+      background: rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(4px);
+    }
+
+    .message {
+      position: fixed;
+      inset: 0;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      pointer-events: none;
+      opacity: 0;
+      transform: scale(0.85);
+      transition: opacity 0.9s ease, transform 0.9s ease;
+    }
+
+    .message.show {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .message span {
+      color: #ff4fcf;
+      font-size: clamp(30px, 7vw, 84px);
+      font-weight: 900;
+      letter-spacing: 4px;
+      text-transform: uppercase;
+      text-shadow:
+        0 0 5px #ff4fcf,
+        0 0 10px #ff4fcf,
+        0 0 20px #ff4fcf,
+        0 0 40px #ff1493,
+        0 0 70px #ff1493,
+        0 0 100px #ff1493;
+      animation: breathe 2.2s ease-in-out infinite;
+    }
+
+    @keyframes breathe {
+      0%, 100% {
+        transform: scale(1);
+        text-shadow:
+          0 0 5px #ff4fcf,
+          0 0 10px #ff4fcf,
+          0 0 20px #ff4fcf,
+          0 0 40px #ff1493,
+          0 0 70px #ff1493,
+          0 0 100px #ff1493;
+      }
+      50% {
+        transform: scale(1.05);
+        text-shadow:
+          0 0 10px #ff7ae0,
+          0 0 20px #ff7ae0,
+          0 0 35px #ff5fd7,
+          0 0 60px #ff2fae,
+          0 0 90px #ff2fae,
+          0 0 130px #ff2fae;
+      }
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 12px;
+      width: 100%;
+      text-align: center;
+      z-index: 5;
+      color: rgba(255,255,255,0.5);
+      font-size: 12px;
+      letter-spacing: 1px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div class="bg-reveal" id="bgReveal"></div>
+  <div class="overlay-dark" id="overlayDark"></div>
+  <div class="message" id="message">
+    <span>İYİKİ DOĞDUN PATATES</span>
+  </div>
+  <div class="hint">Dokun, sürükle, bırak ✨</div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    const bgReveal = document.getElementById("bgReveal");
+    const overlayDark = document.getElementById("overlayDark");
+    const message = document.getElementById("message");
+
+    let w = canvas.width = window.innerWidth;
+    let h = canvas.height = window.innerHeight;
+
+    let pointer = {
+      x: w / 2,
+      y: h / 2,
+      active: false
+    };
+
+    let particles = [];
+    let floatingHearts = [];
+    let burstPixels = [];
+
+    let clickTimes = [];
+    let revealShown = false;
+
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resize);
+
+    function rand(min, max) {
+      return Math.random() * (max - min) + min;
+    }
+
+    function heartEquationPoints(cx, cy, scale = 1) {
+      const points = [];
+      for (let t = 0; t < Math.PI * 2; t += 0.22) {
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        points.push({
+          x: cx + x * scale,
+          y: cy + y * scale
+        });
+      }
+      return points;
+    }
+
+    class PixelParticle {
+      constructor(x, y) {
+        this.x = x;
+        this.y = y;
+        this.vx = rand(-0.5, 0.5);
+        this.vy = rand(-0.5, 0.5);
+        this.size = rand(3, 6);
+        this.color = Math.random() > 0.5 ? "#ff4fcf" : "#ff85e1";
+        this.alpha = 1;
+      }
+
+      update() {
+        if (pointer.active) {
+          const dx = pointer.x - this.x;
+          const dy = pointer.y - this.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+
+          this.vx += (dx / dist) * 0.35;
+          this.vy += (dy / dist) * 0.35;
+
+          const maxSpeed = 5;
+          const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
+          if (speed > maxSpeed) {
+            this.vx = (this.vx / speed) * maxSpeed;
+            this.vy = (this.vy / speed) * maxSpeed;
+          }
+        } else {
+          this.vx *= 0.97;
+          this.vy *= 0.97;
+        }
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        if (this.x < 0) this.x = w;
+        if (this.x > w) this.x = 0;
+        if (this.y < 0) this.y = h;
+        if (this.y > h) this.y = 0;
+      }
+
+      draw() {
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x - this.size/2, this.y - this.size/2, this.size, this.size);
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+      }
+    }
+
+    class FloatingHeart {
+      constructor() {
+        this.x = rand(0, w);
+        this.y = h + rand(10, 120);
+        this.size = rand(6, 12);
+        this.speed = rand(0.6, 1.5);
+        this.alpha = rand(0.4, 0.95);
+        this.color = Math.random() > 0.5 ? "#ff5ac8" : "#ff8be6";
+        this.drift = rand(-0.5, 0.5);
+      }
+
+      update() {
+        this.y -= this.speed;
+        this.x += this.drift;
+        if (this.y < -20) {
+          this.x = rand(0, w);
+          this.y = h + 20;
+        }
+      }
+
+      draw() {
+        drawPixelHeart(this.x, this.y, this.size, this.color, this.alpha);
+      }
+    }
+
+    class BurstPixel {
+      constructor(x, y, tx, ty) {
+        this.x = x;
+        this.y = y;
+        this.tx = tx;
+        this.ty = ty;
+        this.vx = rand(-5, 5);
+        this.vy = rand(-5, 5);
+        this.size = rand(3, 6);
+        this.color = Math.random() > 0.5 ? "#ff52c9" : "#ff9cec";
+        this.life = 120;
+        this.phase = "scatter";
+      }
+
+      update() {
+        if (this.phase === "scatter") {
+          this.x += this.vx;
+          this.y += this.vy;
+          this.vx *= 0.95;
+          this.vy *= 0.95;
+          if (Math.abs(this.vx) + Math.abs(this.vy) < 0.6) {
+            this.phase = "form";
+          }
+        } else {
+          const dx = this.tx - this.x;
+          const dy = this.ty - this.y;
+          this.x += dx * 0.12;
+          this.y += dy * 0.12;
+        }
+        this.life--;
+      }
+
+      draw() {
+        ctx.globalAlpha = Math.max(this.life / 120, 0.2);
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    function drawPixelHeart(x, y, size, color, alpha = 1) {
+      const pattern = [
+        [0,1,1,0,1,1,0],
+        [1,1,1,1,1,1,1],
+        [1,1,1,1,1,1,1],
+        [0,1,1,1,1,1,0],
+        [0,0,1,1,1,0,0],
+        [0,0,0,1,0,0,0]
+      ];
+
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+
+      for (let row = 0; row < pattern.length; row++) {
+        for (let col = 0; col < pattern[row].length; col++) {
+          if (pattern[row][col] === 1) {
+            ctx.fillRect(
+              x + col * size - (pattern[row].length * size) / 2,
+              y + row * size - (pattern.length * size) / 2,
+              size,
+              size
+            );
+          }
+        }
+      }
+
+      ctx.globalAlpha = 1;
+    }
+
+    function createBurstHeart(cx, cy) {
+      const points = heartEquationPoints(cx, cy, 5);
+      points.forEach(p => {
+        burstPixels.push(new BurstPixel(cx, cy, p.x, p.y));
+      });
+    }
+
+    function addTap() {
+      const now = Date.now();
+      clickTimes.push(now);
+      clickTimes = clickTimes.filter(t => now - t < 1400);
+
+      if (clickTimes.length >= 5 && !revealShown) {
+        revealShown = true;
+        bgReveal.classList.add("show");
+        overlayDark.classList.add("show");
+        message.classList.add("show");
+      }
+    }
+
+    function pointerDown(x, y) {
+      pointer.x = x;
+      pointer.y = y;
+      pointer.active = true;
+      addTap();
+    }
+
+    function pointerMove(x, y) {
+      pointer.x = x;
+      pointer.y = y;
+    }
+
+    function pointerUp(x, y) {
+      pointer.x = x;
+      pointer.y = y;
+      pointer.active = false;
+      createBurstHeart(x, y);
+    }
+
+    window.addEventListener("mousedown", e => pointerDown(e.clientX, e.clientY));
+    window.addEventListener("mousemove", e => {
+      if (pointer.active) pointerMove(e.clientX, e.clientY);
+    });
+    window.addEventListener("mouseup", e => pointerUp(e.clientX, e.clientY));
+
+    window.addEventListener("touchstart", e => {
+      const t = e.touches[0];
+      if (!t) return;
+      pointerDown(t.clientX, t.clientY);
+    }, { passive: false });
+
+    window.addEventListener("touchmove", e => {
+      const t = e.touches[0];
+      if (!t) return;
+      pointerMove(t.clientX, t.clientY);
+    }, { passive: false });
+
+    window.addEventListener("touchend", e => {
+      const t = e.changedTouches[0];
+      if (!t) return;
+      pointerUp(t.clientX, t.clientY);
+    }, { passive: false });
+
+    for (let i = 0; i < 90; i++) {
+      particles.push(new PixelParticle(rand(0, w), rand(0, h)));
+    }
+
+    for (let i = 0; i < 24; i++) {
+      floatingHearts.push(new FloatingHeart());
+    }
+
+    function animate() {
+      ctx.clearRect(0, 0, w, h);
+
+      for (const heart of floatingHearts) {
+        heart.update();
+        heart.draw();
+      }
+
+      for (const p of particles) {
+        p.update();
+        p.draw();
+      }
+
+      for (let i = burstPixels.length - 1; i >= 0; i--) {
+        burstPixels[i].update();
+        burstPixels[i].draw();
+
+        if (burstPixels[i].life <= 0) {
+          burstPixels.splice(i, 1);
+        }
+      }
+
+      if (pointer.active) {
+        drawPixelHeart(pointer.x, pointer.y - 30, 4, "#ff9be8", 0.9);
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
